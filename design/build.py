@@ -626,10 +626,16 @@ def nav(th, i, label, start):
 
 
 # ------------------------------------------------------------------ readme --
-def picture(name, alt, width=None):
+def themed(name, alt, href, width=None):
+    """Light and dark copies of an image, each inside a link whose href ends in
+    #gh-light-mode-only / #gh-dark-mode-only. GitHub's CSS hides the one that
+    doesn't match the viewer's GitHub theme. (<picture> with prefers-color-scheme
+    follows the OS instead, so a dark GitHub theme on a light Mac got the light
+    art.) No whitespace between the pair, so the hidden copy leaves no gap."""
     wa = f' width="{width}"' if width else ""
-    return (f'<picture><source media="(prefers-color-scheme: dark)" srcset="assets/{name}-dark.svg">'
-            f'<img src="assets/{name}-light.svg" alt="{html.escape(alt)}"{wa}></picture>')
+    base = href.split("#")[0]
+    return "".join(f'<a href="{base}#gh-{mode}-mode-only"><img src="assets/{name}-{mode}.svg" '
+                   f'alt="{html.escape(alt)}"{wa}></a>' for mode in ("light", "dark"))
 
 
 def body_md(c):
@@ -651,9 +657,10 @@ def body_md(c):
 
 
 def readme(widths):
-    links = [f'<a href="{href}">{picture(f"nav-0{i + 1}", label, int(widths[i] * SCALE))}</a>'
+    links = [themed(f"nav-0{i + 1}", label, href, int(widths[i] * SCALE))
              for i, (label, href) in enumerate(CONTENT["nav"])]
-    return (f'<p>{picture("hero", CONTENT["name"])}</p>\n\n<p>\n' + "\n".join(links)
+    hero_link = "https://github.com/luc-barbara"
+    return (f'<p>{themed("hero", CONTENT["name"], hero_link)}</p>\n\n<p>\n' + "\n".join(links)
             + f"\n</p>\n\n{body_md(CONTENT)}")
 
 
