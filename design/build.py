@@ -2,10 +2,14 @@
 """Build the animated ASCII artwork and README.md for the GitHub profile.
 
   * Name: a big ASCII script lockup where character density follows stroke
-    weight. It decodes as it writes, then a wave of ink sweeps through it,
-    some characters keep flickering and ASCII shooting stars pass by.
-  * Stars: dotted four-point sparkles joined by dotted constellation lines
-    that draw themselves, then fade into a faint map.
+    weight. It is written in pen order (ink flows along each stroke), every
+    character landing as a hot glyph that cools. It never settles: a glint
+    re-writes it every 10 s, ~260 characters flicker and a wave of ink sweeps
+    through every 9 s.
+  * Stars: anchor sparkles plus more scattered into free space, twinkling
+    dust, and dotted constellation lines (a spanning tree over the stars)
+    that draw themselves and fade to a faint map. Falling stars streak down
+    at staggered intervals.
   * Terminal: ./build portfolio with a spinner and progress bar, then
     whoami / cat now.txt / ls links/. The links are ASCII boxes that draw
     outward from their corners.
@@ -31,6 +35,7 @@ Needs: pillow, numpy, fonttools, uharfbuzz.
 Fonts (SIL OFL, github.com/google/fonts and github.com/IBM/plex):
   PinyonScript-Regular.ttf, IBMPlexMono-Medium.ttf
 """
+import heapq
 import html
 import math
 import os
@@ -148,10 +153,10 @@ class Glyphs:
         return "".join(self.defs.values())
 
 
-def svg(w, h, body, title, g, extra_css=""):
+def svg(w, h, body, title, g, extra_css="", extra_defs=""):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
             f'role="img" aria-label="{html.escape(title)}"><title>{html.escape(title)}</title>'
-            f'<style>{CSS}{extra_css}</style><defs>{g.svg()}</defs>{body}</svg>\n')
+            f'<style>{CSS}{extra_css}</style><defs>{g.svg()}{extra_defs}</defs>{body}</svg>\n')
 
 
 def at(d, to=1):
@@ -254,15 +259,16 @@ def dot_sparkle(cx, cy, arms, s, r, ink, delay, dur, seed):
 
 
 def comet_css(name, x0, y0, x1, y1, active=.16):
-    """Keyframes that streak a group from (x0,y0) to (x1,y1), then rest invisible."""
-    p = n(active * 100)
+    """Keyframes that streak a group from (x0,y0) to (x1,y1), fading in and
+    out on the way, then rest invisible for the rest of the period."""
+    p = active * 100
     return (f"@keyframes {name}{{0%{{transform:translate({n(x0)}px,{n(y0)}px);opacity:0}}"
-            f"1%{{opacity:1}}{p}%{{transform:translate({n(x1)}px,{n(y1)}px);opacity:1}}"
-            f"{n(active * 100 + .1)}%,100%{{transform:translate({n(x1)}px,{n(y1)}px);opacity:0}}}}")
+            f"{n(p * .1)}%,{n(p * .7)}%{{opacity:1}}"
+            f"{n(p)}%,100%{{transform:translate({n(x1)}px,{n(y1)}px);opacity:0}}}}")
 
 
 # ---------------------------------------------------------------- terminal --
-TERM = dict(x=60, y=410, size=16, lh=27, start=2.4)
+TERM = dict(x=60, y=410, size=16, lh=27, start=3.2)
 PROMPT = "barbara@łuć ~ % "
 
 
@@ -343,45 +349,157 @@ def terminal(g, th):
 
 
 # -------------------------------------------------------------------- hero --
-STARS = [(70, 60, 6), (455, 50, 5), (880, 70, 3), (1120, 95, 9), (1170, 270, 4),
-         (690, 400, 3), (640, 625, 3), (1160, 630, 4)]
-CHAINS = [[0, 1, 2, 3, 4, 7, 6, 5]]
+W, H = 1200, 660
 STAR_S = 6.2
+# Hand-placed anchor stars (x, y, arm length); more are scattered into free space.
+ANCHORS = [(70, 60, 6), (455, 50, 5), (880, 70, 3), (1120, 95, 9), (1170, 270, 4),
+           (690, 400, 3), (640, 625, 3), (1160, 630, 4)]
+EXTRA_STARS = [5, 4, 4, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+DUST = 80
+# Falling stars: start, end, period (s), first delay (s), trail style.
+FALLING = [((900, -60), (330, 720), 9, 3.4, "dot"),
+           ((1320, 60), (560, 720), 12, 5.2, "ascii"),
+           ((430, -60), (-120, 520), 10.5, 6.8, "dot"),
+           ((1280, -40), (760, 600), 14, 8.3, "dot"),
+           ((720, -60), (180, 700), 11, 10.6, "ascii"),
+           ((1320, 280), (860, 720), 13, 4.4, "dot"),
+           ((-120, -40), (520, 430), 15.5, 12.2, "dot"),
+           ((1100, -60), (640, 520), 8.5, 14.1, "dot")]
+# The name is written once, then a glint re-writes it every `rewrite` seconds.
+WRITE = dict(start=.25, dur=3.6, cool=.18, rewrite=10, first_rewrite=7.5, flicker=260)
+
+
+def writing_order(cells, cw, chh, split_y):
+    """Pen-order time fraction (0..1) per cell.
+
+    Ink flows along each stroke from its leftmost point (geodesic distance
+    through inked cells), letters left to right, line by line. Small marks
+    (accents, the bar of the Ł) are added right after the letter they sit on.
+    """
+    occ = {(c, r) for c, r, _ in cells}
+    steps = [(dc, dr, math.hypot(dc * cw, dr * chh))
+             for dc in range(-2, 3) for dr in range(-2, 3) if dc or dr]
+    seen, comps = set(), []
+    for p in sorted(occ):
+        if p in seen:
+            continue
+        seen.add(p)
+        stack, comp = [p], []
+        while stack:
+            q = stack.pop()
+            comp.append(q)
+            for dc, dr, _ in steps:
+                nb = (q[0] + dc, q[1] + dr)
+                if nb in occ and nb not in seen:
+                    seen.add(nb)
+                    stack.append(nb)
+        comps.append(comp)
+    info = []
+    for comp in comps:
+        s0 = min(comp, key=lambda p: (p[0], -p[1]))
+        cs, dist, heap = set(comp), {s0: 0.0}, [(0.0, s0)]
+        while heap:
+            d, q = heapq.heappop(heap)
+            if d > dist[q]:
+                continue
+            for dc, dr, w in steps:
+                nb = (q[0] + dc, q[1] + dr)
+                if nb in cs and d + w < dist.get(nb, 1e18):
+                    dist[nb] = d + w
+                    heapq.heappush(heap, (d + w, nb))
+        info.append(dict(dist=dist, n=len(comp), minc=s0[0], maxc=max(c for c, _ in comp),
+                         cx=sum(c for c, _ in comp) / len(comp),
+                         line=int(sum(r for _, r in comp) / len(comp) * chh > split_y),
+                         L=max(dist.values()) + cw, marks=[]))
+    big_n = max(i["n"] for i in info) * .04
+    bigs = sorted([i for i in info if i["n"] >= big_n], key=lambda i: (i["line"], i["minc"]))
+    for i in info:
+        if i["n"] < big_n:
+            same = [b for b in bigs if b["line"] == i["line"]] or bigs
+            inside = [b for b in same if b["minc"] <= i["cx"] <= b["maxc"]] or same
+            min(inside, key=lambda b: abs(b["cx"] - i["cx"]))["marks"].append(i)
+    seq = []
+    for b in bigs:
+        seq += [b] + sorted(b["marks"], key=lambda i: i["minc"])
+    lift = 18 * cw  # pen lift between strokes, in path units
+    total = sum(i["L"] for i in seq) + lift * (len(seq) - 1)
+    out, off = {}, 0.0
+    for i in seq:
+        for p, d in i["dist"].items():
+            out[p] = (off + d) / total
+        off += i["L"] + lift
+    return out
+
+
+def falling_star(g, th, k, p0, p1, period, delay, kind):
+    """A star that falls along p0 -> p1 now and then, invisible at rest."""
+    (x0, y0), (x1, y1) = p0, p1
+    L = math.hypot(x1 - x0, y1 - y0)
+    ux, uy = (x1 - x0) / L, (y1 - y0) / L
+    if kind == "dot":
+        parts = [f'<circle cx="{n(-ux * j * 7)}" cy="{n(-uy * j * 7)}" r="{n(2.3 * (1 - j / 19))}" '
+                 f'opacity="{n(1 - j / 17)}"/>' for j in range(16)]
+        parts += [f'<circle cx="{n(dx)}" cy="{n(dy)}" r="1.1"/>'
+                  for dx, dy in ((5, 0), (-5, 0), (0, 5), (0, -5), (9, 0), (-9, 0), (0, 9), (0, -9))]
+    else:
+        size = 16
+        a = advance(size)
+        parts = [f'<use href="#{g.id(ch, size)}" x="{n(-ux * j * 11 - a / 2)}" y="{n(-uy * j * 11 + size * .35)}" '
+                 f'opacity="{n(1 - j / 9)}"/>' for j, ch in enumerate("*+=-:...") ]
+    css = comet_css(f"fs{k}", x0, y0, x1, y1, 1.25 / period)
+    el = (f'<g fill="{th["ink"]}" opacity="0" '
+          f'style="animation:fs{k} {n(period)}s cubic-bezier(.4,.05,.7,.9) {n(delay)}s infinite">{"".join(parts)}</g>')
+    return el, css
 
 
 def hero(th):
     g = Glyphs()
-    W, H = 1200, 660
     size = 10.5
     cw, chh = advance(size), size * 1.06
     first, last = CONTENT["name"].split(" ", 1)
     grid = lockup_grid([(first, 30, 300, 300), (last, 690, 560, 300)], cw, chh, W, H, .02)
     cells = cells_of(grid)
     occupied = {(c, r) for c, r, _ in cells}
+    order = writing_order(cells, cw, chh, 380)
 
-    # --- the name: decodes along a slanted writing front, then cools
+    # --- the name: written in pen order, each character landing as a hot
+    # glyph that cools into its density. A glint then keeps re-writing it,
+    # ~260 characters flicker and a wave of ink sweeps through: it never rests.
     rng = random.Random(3)
-    start, dur, cool = .2, 2.4, .16
-    key = {(c, r): c + rng.uniform(-2.5, 2.5) + r * .35 for c, r, _ in cells}
-    lo, hi = min(key.values()), max(key.values())
-    flick = set(rng.sample([(c, r) for c, r, ch in cells if ch != "."], 70))
+    start, dur, cool, P, rw0 = (WRITE[k] for k in ("start", "dur", "cool", "rewrite", "first_rewrite"))
     end = start + dur + cool
-    tl, bands = Timeline(), {}
+    pool = [(c, r) for c, r, ch in cells if ch != "."]
+    flick = set(rng.sample(pool, min(WRITE["flicker"], len(pool))))
+    buckets, bands = {}, {}
     for c, r, ch in cells:
         x, y = n(c * cw), n((r + 1) * chh - size * .28)
-        d = start + (key[(c, r)] - lo) / (hi - lo) * dur
-        tl.add(d, f'<use href="#{g.id(rng.choice(HOT), size)}" x="{x}" y="{y}"/>', d + cool)
+        hot, fin = buckets.setdefault(round((start + order[(c, r)] * dur) / .03), ([], []))
+        hot.append(f'<use href="#{g.id(rng.choice(HOT), size)}" x="{x}" y="{y}"/>')
         if (c, r) in flick:
-            fd, fdl = rng.uniform(2.4, 5.5), rng.uniform(0, 4)
-            tl.add(d + cool, f'<use href="#{g.id(ch, size)}" x="{x}" y="{y}" '
-                             f'style="animation:flA {n(fd)}s steps(1) {n(end + fdl)}s infinite"/>'
-                             f'<use href="#{g.id(NEXT[ch], size)}" x="{x}" y="{y}" opacity="0" '
-                             f'style="animation:flB {n(fd)}s steps(1) {n(end + fdl)}s infinite"/>')
+            fd, fdl = rng.uniform(1.6, 4.8), rng.uniform(0, 4)
+            fin.append(f'<use href="#{g.id(ch, size)}" x="{x}" y="{y}" '
+                       f'style="animation:flA {n(fd)}s steps(1) {n(end + fdl)}s infinite"/>'
+                       f'<use href="#{g.id(NEXT[ch], size)}" x="{x}" y="{y}" opacity="0" '
+                       f'style="animation:flB {n(fd)}s steps(1) {n(end + fdl)}s infinite"/>')
         else:
-            tl.add(d + cool, f'<use href="#{g.id(ch, size)}" x="{x}" y="{y}"/>')
+            fin.append(f'<use href="#{g.id(ch, size)}" x="{x}" y="{y}"/>')
         if ch != "#":
             bands.setdefault(c // 3, []).append(f'<use href="#{g.id(NEXT[ch], size)}" x="{x}" y="{y}"/>')
-    body = f'<g fill="{th["ink"]}">{tl.svg()}'
+    cut = n(cool / P * 100)
+    css = (f"@keyframes rg{{0%{{opacity:1}}{cut}%,100%{{opacity:0}}}}"
+           f"@keyframes rb{{0%{{opacity:0}}{cut}%,100%{{opacity:1}}}}"
+           "@keyframes dust{0%,100%{opacity:.12}50%{opacity:.85}}")
+    defs = ""
+    body = f'<g fill="{th["ink"]}">'
+    for k, (hot, fin) in sorted(buckets.items()):
+        d = k * .03
+        defs += f'<g id="h{k}">{"".join(hot)}</g>'
+        rw = n(d + rw0)
+        # first pass (SMIL, always lands), then the re-writing glint (CSS loop)
+        body += (f'<g opacity="0">{at(d)}{at(d + cool, 0)}<use href="#h{k}"/></g>'
+                 f'<use href="#h{k}" opacity="0" style="animation:rg {P}s steps(1) {rw}s infinite"/>'
+                 f'<g opacity="0">{at(d + cool)}<g style="animation:rb {P}s steps(1) {rw}s infinite">'
+                 f'{"".join(fin)}</g></g>')
     for b, uses in sorted(bands.items()):  # a wave of extra ink every 9 s
         body += (f'<g opacity="0" style="animation:sh 9s ease-in-out {n(end + 1.2 + b * .022)}s infinite">'
                  f'{"".join(uses)}</g>')
@@ -390,48 +508,96 @@ def hero(th):
     # --- terminal
     term, t_end, (bx0, by0, bx1, by1) = terminal(g, th)
 
-    # --- constellation: dotted lines star to star, breaking around letters and text
     def blocked(x, y):
         c, r = int(x / cw), int(y / chh)
         if any((c + dc, r + dr) in occupied for dc in (-1, 0, 1) for dr in (-1, 0, 1)):
             return True
         return bx0 <= x <= bx1 and by0 <= y <= by1
 
-    for i, (x, y, a) in enumerate(STARS):
-        hits = sum(blocked(x + dx * STAR_S, y + dy * STAR_S) for dx, dy in star_points(a, i))
-        if hits:
-            print(f"  warning: star {i} at ({x},{y}) overlaps {hits} letter cells")
-    lines, t = Timeline(), 2.6
-    for chain in CHAINS:
-        for a, b in zip(chain, chain[1:]):
-            (ax, ay, aa), (bx, by, ba) = STARS[a], STARS[b]
-            L = math.hypot(bx - ax, by - ay)
-            gap0, gap1 = (aa + 1.5) * STAR_S, (ba + 1.5) * STAR_S
-            k = max(0, int((L - gap0 - gap1) / 8))
-            for j in range(k):
-                f = (gap0 + j * 8) / L
-                px, py = ax + (bx - ax) * f, ay + (by - ay) * f
-                if not blocked(px, py):
-                    lines.add(t + j * .012, f'<circle cx="{n(px)}" cy="{n(py)}" r="1.1"/>')
-            t += k * .012
+    # --- stars: anchors plus more scattered into the free space
+    def reach(a):
+        return (a + 1.5) * STAR_S
+
+    def fits(x, y, a, placed):
+        R = reach(a)
+        if x - R < 8 or x + R > W - 8 or y - R < 8 or y + R > H - 8 or blocked(x, y):
+            return False
+        for deg in range(0, 360, 30):
+            for f in (.4, .75, 1):
+                if blocked(x + math.cos(math.radians(deg)) * R * f, y + math.sin(math.radians(deg)) * R * f):
+                    return False
+        return all(math.hypot(x - px, y - py) > R + reach(pa) + 16 for px, py, pa in placed)
+
+    stars = list(ANCHORS)
+    prng = random.Random(17)
+    for a in EXTRA_STARS:
+        for _ in range(800):
+            x, y = prng.uniform(0, W), prng.uniform(0, H)
+            if fits(x, y, a, stars):
+                stars.append((round(x), round(y), a))
+                break
+
+    # --- constellation: a spanning tree over the larger stars, preferring
+    # clear sky; dotted lines draw star to star, break around text, then dim
+    big = [i for i, s in enumerate(stars) if s[2] >= 3]
+
+    def edge(i, j):
+        (ax, ay, aa), (bx, by, ba) = stars[i], stars[j]
+        L = math.hypot(bx - ax, by - ay)
+        pts = []
+        for m in range(max(0, int((L - reach(aa) - reach(ba)) / 8))):
+            f = (reach(aa) + m * 8) / L
+            pts.append((ax + (bx - ax) * f, ay + (by - ay) * f))
+        clear = [p for p in pts if not blocked(*p)]
+        frac = 1 - len(clear) / max(1, len(pts))
+        return L * (1 + 4 * frac), frac, clear
+
+    tree, inside = [], {big[0]}
+    while len(inside) < len(big):
+        best = None
+        for i in inside:
+            for j in big:
+                if j in inside:
+                    continue
+                w, frac, clear = edge(i, j)
+                if best is None or w < best[0]:
+                    best = (w, i, j, frac, clear)
+        _, i, j, frac, clear = best
+        inside.add(j)
+        if frac < .5 and math.hypot(stars[i][0] - stars[j][0], stars[i][1] - stars[j][1]) < 420:
+            tree.append(clear)
+    lines, t = Timeline(), 2.4
+    for clear in tree:
+        for m, (px, py) in enumerate(clear):
+            lines.add(t + m * .01, f'<circle cx="{n(px)}" cy="{n(py)}" r="1.1"/>')
+        t += len(clear) * .01
     body += (f'<g fill="{th["muted"]}"><animate attributeName="opacity" values="1;.38" dur="1.6s" '
              f'begin="{n(t + .6)}s" fill="freeze"/>{lines.svg()}</g>')
     srng = random.Random(5)
-    for k, (x, y, a) in enumerate(STARS):
-        body += dot_sparkle(x, y, a, STAR_S, 1.9, th["ink"], 1.7 + k * .09, srng.uniform(2.6, 5.2), k)
+    for k, (x, y, a) in enumerate(stars):
+        body += dot_sparkle(x, y, a, STAR_S, 1.9 if a > 2 else 1.6, th["ink"], 1.5 + k * .07,
+                            srng.uniform(2.2, 5.2), k)
+
+    # --- dust: single dots twinkling in the gaps
+    dust, drng, placed = Timeline(), random.Random(23), 0
+    while placed < DUST:
+        x, y = drng.uniform(10, W - 10), drng.uniform(10, H - 10)
+        if blocked(x, y) or any(math.hypot(x - sx, y - sy) < reach(sa) + 6 for sx, sy, sa in stars):
+            continue
+        placed += 1
+        on = drng.uniform(1.2, 4.5)
+        dust.add(on, f'<circle cx="{n(x)}" cy="{n(y)}" r="{n(drng.uniform(.9, 1.6))}" '
+                     f'style="animation:dust {n(drng.uniform(2, 6))}s ease-in-out {n(on + drng.uniform(0, 3))}s infinite"/>')
+    body += f'<g fill="{th["ink"]}">{dust.svg()}</g>'
 
     body += term
 
-    # --- ASCII shooting stars, invisible at rest
-    css = ""
-    trail = "*~=-:-..  ."
-    for k, (y0, y1, period, delay) in enumerate([(30, 150, 11, 4.5), (330, 390, 14, 9.5)]):
-        uses = "".join(f'<use href="#{g.id(ch, 16)}" x="{n(-j * advance(16) * 1.1)}" y="{n(j * .9)}" '
-                       f'opacity="{n(1 - j / len(trail) * .8)}"/>' for j, ch in enumerate(trail) if ch != " ")
-        css += comet_css(f"cm{k}", -200, y0, 1400, y1)
-        body += (f'<g fill="{th["ink"]}" opacity="0" '
-                 f'style="animation:cm{k} {period}s cubic-bezier(.4,0,.2,1) {delay}s infinite">{uses}</g>')
-    return svg(W, H, body, CONTENT["name"], g, css), t_end
+    # --- falling stars
+    for k, spec in enumerate(FALLING):
+        el, c = falling_star(g, th, k, *spec)
+        body += el
+        css += c
+    return svg(W, H, body, CONTENT["name"], g, css, defs), t_end
 
 
 def nav(th, i, label, start):
@@ -498,7 +664,7 @@ def main():
         (OUT / f"hero-{mode}.svg").write_text(s)
         widths = []
         for i, (label, _) in enumerate(CONTENT["nav"]):
-            s, w = nav(th, i, label, t_end - .2 + i * .25)
+            s, w = nav(th, i, label, WRITE["start"] + WRITE["dur"] + .6 + i * .25)
             (OUT / f"nav-0{i + 1}-{mode}.svg").write_text(s)
             widths.append(w)
     (ROOT / "README.md").write_text(readme(widths))
