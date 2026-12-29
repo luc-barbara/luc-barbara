@@ -1,10 +1,10 @@
-<p><picture><source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg"><img src="assets/hero-light.svg" alt="Barbara Łuć"></picture></p>
+<p><a href="https://github.com/luc-barbara#gh-light-mode-only"><img src="assets/hero-light.svg" alt="Barbara Łuć"></a><a href="https://github.com/luc-barbara#gh-dark-mode-only"><img src="assets/hero-dark.svg" alt="Barbara Łuć"></a></p>
 
 <p>
-<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-01-dark.svg"><img src="assets/nav-01-light.svg" alt="portfolio" width="130"></picture></a>
-<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-02-dark.svg"><img src="assets/nav-02-light.svg" alt="brand-work" width="138"></picture></a>
-<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-03-dark.svg"><img src="assets/nav-03-light.svg" alt="behance" width="115"></picture></a>
-<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-04-dark.svg"><img src="assets/nav-04-light.svg" alt="contact" width="115"></picture></a>
+<a href="#gh-light-mode-only"><img src="assets/nav-01-light.svg" alt="portfolio" width="130"></a><a href="#gh-dark-mode-only"><img src="assets/nav-01-dark.svg" alt="portfolio" width="130"></a>
+<a href="#gh-light-mode-only"><img src="assets/nav-02-light.svg" alt="brand-work" width="138"></a><a href="#gh-dark-mode-only"><img src="assets/nav-02-dark.svg" alt="brand-work" width="138"></a>
+<a href="#gh-light-mode-only"><img src="assets/nav-03-light.svg" alt="behance" width="115"></a><a href="#gh-dark-mode-only"><img src="assets/nav-03-dark.svg" alt="behance" width="115"></a>
+<a href="#gh-light-mode-only"><img src="assets/nav-04-light.svg" alt="contact" width="115"></a><a href="#gh-dark-mode-only"><img src="assets/nav-04-dark.svg" alt="contact" width="115"></a>
 </p>
 
 I'm Barbara, a visual designer based in **[City]**. [PLACEHOLDER: one sentence on what you design and who it's for.]
