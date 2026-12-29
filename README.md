@@ -1,16 +1,23 @@
-## Hi there 👋
+<p><picture><source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg"><img src="assets/hero-light.svg" alt="Barbara Łuć"></picture></p>
 
-<!--
-**luc-barbara/luc-barbara** is a ✨ _special_ ✨ repository because its `README.md` (this file) appears on your GitHub profile.
+<p>
+<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-01-dark.svg"><img src="assets/nav-01-light.svg" alt="portfolio" width="130"></picture></a>
+<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-02-dark.svg"><img src="assets/nav-02-light.svg" alt="brand-work" width="138"></picture></a>
+<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-03-dark.svg"><img src="assets/nav-03-light.svg" alt="behance" width="115"></picture></a>
+<a href="#"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/nav-04-dark.svg"><img src="assets/nav-04-light.svg" alt="contact" width="115"></picture></a>
+</p>
 
-Here are some ideas to get you started:
+I'm Barbara, a visual designer based in **[City]**. [PLACEHOLDER: one sentence on what you design and who it's for.]
 
-- 🔭 I’m currently working on ...
-- 🌱 I’m currently learning ...
-- 👯 I’m looking to collaborate on ...
-- 🤔 I’m looking for help with ...
-- 💬 Ask me about ...
-- 📫 How to reach me: ...
-- 😄 Pronouns: ...
-- ⚡ Fun fact: ...
--->
+[PLACEHOLDER: one or two sentences on how you work and what you care about.]
+
+<table>
+<tr><td><b>Now</b></td><td>[Role] at [Company], since [Month Year]</td></tr>
+<tr><td><b>Focus</b></td><td>[e.g. brand identity, packaging, editorial layout]</td></tr>
+<tr><td><b>Tools</b></td><td>[e.g. Figma, Illustrator, InDesign, After Effects]</td></tr>
+<tr><td><b>Not taking</b></td><td>[e.g. spec work, logo-only projects]</td></tr>
+<tr><td><b>Elsewhere</b></td><td><a href="https://www.linkedin.com/in/barbara-%C5%82u%C4%87-116981446/">LinkedIn</a>, <a href="#">[Behance]</a>, <a href="mailto:hello@example.com">[email]</a></td></tr>
+</table>
+
+<!-- Artwork: edit CONTENT in design/build.py and re-run it. Anything in [brackets] is a placeholder. -->
+<!-- Last reviewed: [date]. Review when: role changes, new portfolio launch, job search. -->
